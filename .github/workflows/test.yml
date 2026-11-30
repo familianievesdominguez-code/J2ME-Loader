@@ -1,0 +1,49 @@
+name: Test APK in emulator
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleMidletDebug --no-daemon
+      - name: Run in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/midlet/debug/Terminator_Revenge-1.0.5-debug.apk
+            adb logcat -c
+            adb shell monkey -p com.example.androidlet.terminator_revenge.debug -c android.intent.category.LAUNCHER 1
+            sleep 25
+            adb logcat -d > logcat.txt
+            adb exec-out screencap -p > screen.png
+            adb shell dumpsys activity activities | grep -i -E "mResumedActivity|topResumedActivity" > activities.txt || true
+      - name: Save results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultado-prueba
+          path: |
+            logcat.txt
+            screen.png
+            activities.txt
